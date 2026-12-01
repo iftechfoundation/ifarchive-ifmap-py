@@ -78,6 +78,7 @@ def path_to_hash(path):
 
 # Extract the URLs from the command-line arguments.
 urls = []
+hostprefixes = []
 
 # Raw URLs are used directly.
 if opts.urls:
@@ -87,15 +88,14 @@ if opts.urls:
 
 pat = re.compile('^http[s]?://[a-z.]*ifarchive[.]org/', re.IGNORECASE)
 
+hosts = [
+    'ifarchive.org',
+    'www.ifarchive.org',
+    'mirror.ifarchive.org',
+    'ukrestrict.ifarchive.org',
+]
+
 prefixes = [
-    'http://ifarchive.org/if-archive/',
-    'https://ifarchive.org/if-archive/',
-    'http://www.ifarchive.org/if-archive/',
-    'https://www.ifarchive.org/if-archive/',
-    'http://mirror.ifarchive.org/if-archive/',
-    'https://mirror.ifarchive.org/if-archive/',
-    # All references to ukrestrict should be https:
-    'https://ukrestrict.ifarchive.org/if-archive/',
     # Don't need the http: version for unbox; it redirects. But the query param *does* need all versions.
     'https://unbox.ifarchive.org/?url=/if-archive/',
     'https://unbox.ifarchive.org/?url=http://ifarchive.org/if-archive/',
@@ -115,6 +115,8 @@ for val in args:
     filenames.append(val)
 
 for val in filenames:
+    for host in hosts:
+        hostprefixes.append('%s/if-archive/%s' % (host, val,))
     for prefix in prefixes:
         urls.append(prefix+val)
 
@@ -135,6 +137,9 @@ if opts.zip:
 # Got all the URLs.
 print('Purging %d urls:' % (len(urls),))
 for val in urls:
+    print(val)
+print('Purging %d prefixes:' % (len(hostprefixes),))
+for val in hostprefixes:
     print(val)
 
 if opts.dryrun:
@@ -158,6 +163,18 @@ try:
         data = json.dumps({ 'files':sendurls }).encode()
         req = urllib.request.Request(requrl, method='POST', data=data, headers=headers)
     
+        with urllib.request.urlopen(req) as res:
+            dat = res.read()
+            dat = json.loads(dat.decode())
+            print(res.getcode(), 'success:', dat.get('success'))
+
+    prefixesleft = list(hostprefixes)
+    while prefixesleft:
+        sendprefixes, prefixesleft = prefixesleft[ : MAXFILES ], prefixesleft[ MAXFILES : ]
+
+        data = json.dumps({ 'prefixes':sendprefixes }).encode()
+        req = urllib.request.Request(requrl, method='POST', data=data, headers=headers)
+
         with urllib.request.urlopen(req) as res:
             dat = res.read()
             dat = json.loads(dat.decode())
