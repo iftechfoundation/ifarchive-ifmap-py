@@ -137,9 +137,10 @@ if opts.zip:
             print('zip file not found:', path)
             continue
         try:
+            # Verify that it opens as a zip file
             with zipfile.ZipFile(path) as zipfl:
-                for val in zipfl.namelist():
-                    urls.append('https://unbox.ifarchive.org/%s/%s' % (hash, val,))
+                pass
+            prefixes.append('unbox.ifarchive.org/%s' % (hash,))
         except Exception as ex:
             print('%s: %s' % (path, ex,))
 
