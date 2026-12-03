@@ -162,6 +162,8 @@ headers = {
 }
 
 # Transmit the API request(s).
+# Max sending rate is 5 per second, but we're allowed a burst of 25.
+# So we shouldn't run into this limit in normal use.
 
 try:
     urlsleft = list(urls)
