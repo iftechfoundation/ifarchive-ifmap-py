@@ -33,6 +33,10 @@ popt.add_option('-u', '--url',
                 action='append', dest='urls',
                 help='purge this URL as-is (do not treat it as a file under if-archive)')
 
+popt.add_option('-p', '--prefix',
+                action='append', dest='prefixes',
+                help='purge this prefix as-is (must start with a hostname)')
+
 popt.add_option('-n', '--dryrun',
                 action='store_true', dest='dryrun',
                 help='show the URLs that will be purged, but don\'t call CloudFlare')
@@ -59,7 +63,8 @@ zone_id = config['zone_id']
 account_email = config['account_email']
 archivedir = config.get('archivedir', '/var/ifarchive/htdocs/if-archive')
 
-MAXFILES = 16
+# According to https://developers.cloudflare.com/cache/how-to/purge-cache/
+MAXFILES = 100
 
 def path_to_hash(path):
     # Convert a path to a hash string. This algorithm follows Unbox; see:
@@ -76,27 +81,31 @@ def path_to_hash(path):
         res.insert(0, '0')
     return ''.join(res)
 
-# Extract the URLs from the command-line arguments.
+# Extract the URLs and prefixes from the command-line arguments.
+# These (sent as "files") are full URLs.
 urls = []
+# These (sent as "prefixes") have no scheme or query string.
+prefixes = []
 
-# Raw URLs are used directly.
+# Raw URLs are used as-is.
 if opts.urls:
     urls.extend(opts.urls)
+if opts.prefixes:
+    prefixes.extend(opts.prefixes)
 
 # Figure out the URLs for file arguments, and normalize them.
 
 pat = re.compile('^http[s]?://[a-z.]*ifarchive[.]org/', re.IGNORECASE)
 
-prefixes = [
-    'http://ifarchive.org/if-archive/',
-    'https://ifarchive.org/if-archive/',
-    'http://www.ifarchive.org/if-archive/',
-    'https://www.ifarchive.org/if-archive/',
-    'http://mirror.ifarchive.org/if-archive/',
-    'https://mirror.ifarchive.org/if-archive/',
-    # All references to ukrestrict should be https:
-    'https://ukrestrict.ifarchive.org/if-archive/',
-    # Don't need the http: version for unbox; it redirects. But the query param *does* need all versions.
+hosts = [
+    'ifarchive.org',
+    'www.ifarchive.org',
+    'mirror.ifarchive.org',
+    'ukrestrict.ifarchive.org',
+]
+
+# Don't need the http: version for unbox; it redirects. But the query param *does* need all versions.
+urlbases = [
     'https://unbox.ifarchive.org/?url=/if-archive/',
     'https://unbox.ifarchive.org/?url=http://ifarchive.org/if-archive/',
     'https://unbox.ifarchive.org/?url=https://ifarchive.org/if-archive/',
@@ -115,8 +124,10 @@ for val in args:
     filenames.append(val)
 
 for val in filenames:
-    for prefix in prefixes:
-        urls.append(prefix+val)
+    for host in hosts:
+        prefixes.append(host + '/if-archive/' + val)
+    for prefix in urlbases:
+        urls.append(prefix + val)
 
 if opts.zip:
     for val in filenames:
@@ -133,7 +144,9 @@ if opts.zip:
             print('%s: %s' % (path, ex,))
 
 # Got all the URLs.
-print('Purging %d urls:' % (len(urls),))
+print('Purging %d prefixes and %d urls:' % (len(prefixes), len(urls)))
+for val in prefixes:
+    print(val)
 for val in urls:
     print(val)
 
@@ -156,6 +169,18 @@ try:
         sendurls, urlsleft = urlsleft[ : MAXFILES ], urlsleft[ MAXFILES : ]
 
         data = json.dumps({ 'files':sendurls }).encode()
+        req = urllib.request.Request(requrl, method='POST', data=data, headers=headers)
+    
+        with urllib.request.urlopen(req) as res:
+            dat = res.read()
+            dat = json.loads(dat.decode())
+            print(res.getcode(), 'success:', dat.get('success'))
+    
+    prefixesleft = list(prefixes)
+    while prefixesleft:
+        sendprefixes, prefixesleft = prefixesleft[ : MAXFILES ], prefixesleft[ MAXFILES : ]
+
+        data = json.dumps({ 'prefixes':sendprefixes }).encode()
         req = urllib.request.Request(requrl, method='POST', data=data, headers=headers)
     
         with urllib.request.urlopen(req) as res:
